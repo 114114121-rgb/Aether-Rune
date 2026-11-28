@@ -487,7 +487,21 @@
             </div>
           </div>
 
-          <!-- 5. Rare 4-Hit Obsidian Elder Word (Advanced Mode) -->
+          <!-- 5. Vital Elixir Healing Word -->
+          <div class="flex items-center gap-2.5 p-2 rounded-xl bg-gradient-to-r from-[#34D399]/14 to-[#120D1D]/80 border border-[#34D399]/35">
+            <div class="px-1.5 h-7 rounded-lg bg-[#34D399]/20 border border-[#34D399] flex items-center justify-center font-mono-tabular font-extrabold text-[10px] text-[#6EE7B7] shrink-0 shadow-[0_0_10px_rgba(52,211,153,0.25)]">
+              HEAL
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-white">Vital Elixir Spell</span>
+                <span class="font-mono-tabular text-[10px] font-bold text-[#34D399]">+2 CRYSTALS</span>
+              </div>
+              <p class="text-[10px] text-slate-400 truncate">Restores shattered cauldron ward crystals.</p>
+            </div>
+          </div>
+
+          <!-- 6. Rare 4-Hit Obsidian Elder Word (Advanced Mode) -->
           <div class="flex items-center gap-2.5 p-2 rounded-xl bg-gradient-to-r from-[#A855F7]/18 to-[#120D1D]/80 border border-[#C084FC]/35">
             <div class="px-1.5 h-7 rounded-lg bg-[#2E1065] border border-[#FBBF24] flex flex-col items-center justify-center shrink-0 shadow-[0_0_10px_rgba(168,85,247,0.35)]">
               <span class="font-mono-tabular font-extrabold text-[9px] text-[#FDE047] leading-none">VOID</span>
@@ -695,6 +709,28 @@
         });
       }
 
+      // Warm ascending emerald harp chord for Cauldron Ward Healing
+      playElixirHeal() {
+        if (this.isMuted) return;
+        this.unlock();
+        const t = this.ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+        notes.forEach((freq, i) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, t + i * 0.05);
+
+          gain.gain.setValueAtTime(0.14, t + i * 0.05);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.05 + 0.42);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(t + i * 0.05);
+          osc.stop(t + i * 0.05 + 0.42);
+        });
+      }
+
       // Subtle low pulse on mistyped letter
       playKeyMiss() {
         if (this.isMuted) return;
@@ -772,6 +808,7 @@
     // Special Power & Boss Word Dictionaries
     const BOMB_WORDS = ['NOVA', 'BLAST', 'PYRO', 'BOOM', 'IGNIS'];
     const FREEZE_WORDS = ['FROST', 'CHILL', 'STASIS', 'ICE', 'GLACIER'];
+    const HEAL_WORDS = ['HEAL', 'MEND', 'CURE', 'LIFE', 'ELIXIR'];
     const ELDER_WORDS = ['VOID', 'DOOM', 'ARCH', 'CRUX', 'APEX', 'MYTH', 'OMEN'];
 
     const RANK_NAMES = [
@@ -1004,9 +1041,17 @@
       if (state.mode === 'master' && activeWordCount < 2 && roll < 0.075) {
         type = 'elder';
       }
-      // 2. Special Power Words (~13% combined chance when fewer than 2 words active)
-      else if (activeWordCount < 2 && roll < 0.205) {
-        type = Math.random() < 0.5 ? 'bomb' : 'freeze';
+      // 2. Special Power Words: Nova Bomb, Stasis Freeze, or Vital Heal
+      else if (activeWordCount < 2 && roll < 0.24) {
+        // Prioritize healing slightly more when cauldron crystals are damaged
+        const spellRoll = Math.random();
+        if (state.missed > 0 && spellRoll < 0.42) {
+          type = 'heal';
+        } else if (spellRoll < 0.71) {
+          type = 'bomb';
+        } else {
+          type = 'freeze';
+        }
       }
       // 3. Armored Stone Geode (2-hit)
       else {
@@ -1018,8 +1063,14 @@
         }
       }
 
-      if (type === 'bomb' || type === 'freeze' || type === 'elder') {
-        const pool = type === 'bomb' ? BOMB_WORDS : (type === 'freeze' ? FREEZE_WORDS : ELDER_WORDS);
+      if (type === 'bomb' || type === 'freeze' || type === 'heal' || type === 'elder') {
+        const poolMap = {
+          bomb: BOMB_WORDS,
+          freeze: FREEZE_WORDS,
+          heal: HEAL_WORDS,
+          elder: ELDER_WORDS
+        };
+        const pool = poolMap[type];
         let chosenWord = pool[Math.floor(Math.random() * pool.length)];
         let guard = 0;
         while (activeStartLetters.includes(chosenWord[0]) && guard < 10) {
@@ -1160,6 +1211,28 @@
       });
     }
 
+    function triggerCauldronHeal(sourceX, sourceY) {
+      audio.playElixirHeal();
+      const cauldronX = viewW / 2;
+      const cauldronY = viewH - 34;
+
+      addShockwave(sourceX, sourceY, '#34D399', 95);
+      addShockwave(cauldronX, cauldronY, '#34D399', 150);
+      addBurst(sourceX, sourceY, '#34D399', 24);
+      addBurst(cauldronX, cauldronY, '#6EE7B7', 28);
+
+      if (state.missed > 0) {
+        const restored = Math.min(2, state.missed);
+        state.missed = Math.max(0, state.missed - restored);
+        state.score += 2;
+        addPopup(sourceX, sourceY - 24, `WARD RESTORED! +${restored} CRYSTALS`, '#34D399', 19);
+      } else {
+        // Already at full 10/10 crystals -> grant overcharge Essence bonus
+        state.score += 5;
+        addPopup(sourceX, sourceY - 24, 'FULL WARD! +5 OVERCHARGE ESSENCE', '#6EE7B7', 18);
+      }
+    }
+
     function processKeystroke(rawChar) {
       if (!state.running) return;
       const key = rawChar.toUpperCase();
@@ -1222,6 +1295,7 @@
         geode: '#FBBF24',
         bomb: '#FB7185',
         freeze: '#38BDF8',
+        heal: '#34D399',
         elder: '#C084FC'
       };
 
@@ -1234,7 +1308,7 @@
         color: beamColors[target.type] || '#A3E635'
       });
 
-      // Handle Multi-Letter Words (Area Bomb, Stasis Freeze, 4-Hit Obsidian Elder)
+      // Handle Multi-Letter Words (Area Bomb, Stasis Freeze, Vital Heal, 4-Hit Obsidian Elder)
       if (target.word) {
         target.typedIndex++;
         target.hp = target.word.length - target.typedIndex;
@@ -1248,8 +1322,8 @@
             addPopup(target.x, target.y - 26, `SEAL ${target.typedIndex}/4 CRACKED`, '#FBBF24', 13);
           } else {
             audio.playLaserZap();
-            const sparkColor = target.type === 'bomb' ? '#FB7185' : '#38BDF8';
-            addBurst(target.x, target.y, sparkColor, 8);
+            const sparkMap = { bomb: '#FB7185', freeze: '#38BDF8', heal: '#34D399' };
+            addBurst(target.x, target.y, sparkMap[target.type] || '#A3E635', 8);
           }
         } else {
           runes = runes.filter(r => r.id !== target.id);
@@ -1262,6 +1336,8 @@
             triggerAreaBomb(target.x, target.y);
           } else if (target.type === 'freeze') {
             triggerTemporaryFreeze(target.x, target.y);
+          } else if (target.type === 'heal') {
+            triggerCauldronHeal(target.x, target.y);
           } else if (target.type === 'elder') {
             audio.playCrystalChime();
             state.score += 5;
@@ -1657,6 +1733,16 @@
             typedColor: '#A3E635',
             nextColor: '#FFFFFF',
             restColor: '#7DD3FC'
+          },
+          heal: {
+            bg: '#0D2E26',
+            border: isLocked ? '#FDE047' : '#34D399',
+            glow: 'rgba(52, 211, 153, 0.55)',
+            badgeBg: '#34D399',
+            badgeText: '💚 VITAL ELIXIR',
+            typedColor: '#FDE047',
+            nextColor: '#FFFFFF',
+            restColor: '#6EE7B7'
           },
           elder: {
             bg: '#23113B',
